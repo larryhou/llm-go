@@ -45,9 +45,6 @@ const (
 	RunKindCompactStart RunEventKind = "compact_start"
 	// RunKindCompactEnd：上下文压缩结束（Err 非空表示压缩失败）。
 	RunKindCompactEnd RunEventKind = "compact_end"
-	// RunKindToolsOmitted：已消费的工具结果被从后续 LLM 上下文中剔除
-	// （OmitConsumedTools 优化），用于解释 context 体积的变化。
-	RunKindToolsOmitted RunEventKind = "tools_omitted"
 	// RunKindOverflow：上下文溢出后的降级处理（替换超大工具输出 / 截断），
 	// 长时间反复 overflow 是一种异常信号。
 	RunKindOverflow RunEventKind = "overflow"
@@ -73,7 +70,7 @@ type RunEvent struct {
 	ToolError       string
 	StopReason      StopReason
 	Err             error
-	Detail          string // 附加描述：overflow 原因 / 剔除条数 / compact 触发原因等
+	Detail          string // 附加描述：overflow 原因 / compact 触发原因等
 	At              time.Time
 }
 

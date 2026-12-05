@@ -34,7 +34,6 @@ const (
 	StopReasonTimeout  StopReason = "timeout"   // context deadline exceeded; h.Err != nil
 )
 
-
 // RunInput is the input for a new user turn.
 type RunInput struct {
 	SessionID string
@@ -85,24 +84,6 @@ type RunInput struct {
 	// but only reads history after the previous turn's store writes are done.
 	// Nil means no waiting (default behaviour, fully backward-compatible).
 	WaitFor <-chan struct{}
-
-	// OmitConsumedTools, when true, replaces each completed tool result with
-	// "[Tool result omitted]" in subsequent LLM context after the LLM has
-	// consumed it (i.e. after the following LLM step completes successfully).
-	// This reduces context size for long agentic sessions with many tool calls.
-	// Default false — tool results are kept verbatim.
-	OmitConsumedTools bool
-
-	// OmitToolsFilter, when non-nil, restricts OmitConsumedTools to only the
-	// tools whose names are present in the map (value is ignored; use struct{}).
-	// When nil (default), all tool results are subject to omission whenever
-	// OmitConsumedTools is true — preserving the existing behaviour.
-	//
-	// Typical use: omit only high-volume exploration tools (file_read, grep,
-	// dir_list, …) that produce large outputs but whose results are not needed
-	// after the LLM has processed them, while retaining results from action
-	// tools (feedback_submit, exec_script, …) for auditability.
-	OmitToolsFilter map[string]struct{}
 
 	// Observer, when non-nil, receives runtime lifecycle events for this turn
 	// (and any delegate sub-sessions it spawns) for monitoring / stuck
@@ -239,12 +220,6 @@ func RunLoop(ctx context.Context, s store.Store, input RunInput) (RunResult, err
 // runLoopInternal is the main agentic loop implementation.
 // Aligned with packages/opencode/src/session/prompt.ts runLoop().
 func runLoopInternal(ctx context.Context, s store.Store, input RunInput, h *RunHandle) (RunResult, error) {
-	// Config.Compaction.OmitConsumedTools overrides RunInput.OmitConsumedTools when set.
-	// This allows callers to control the feature via config without modifying each call site.
-	if input.Config != nil && input.Config.Compaction != nil && input.Config.Compaction.OmitConsumedTools != nil {
-		input.OmitConsumedTools = *input.Config.Compaction.OmitConsumedTools
-	}
-
 	processor := NewProcessor(s)
 	compactor := NewCompactor(s, processor)
 
@@ -319,16 +294,6 @@ func runLoopInternal(ctx context.Context, s store.Store, input RunInput, h *RunH
 		}
 	}
 
-	// When OmitConsumedTools is enabled, omit tool results from all historical
-	// assistant messages except the most recent one before the loop starts.
-	// The most recent assistant message's tool results may not yet have been
-	// consumed by a subsequent LLM call, so they are left intact.
-	if input.OmitConsumedTools {
-		if n := omitHistoricalToolResults(ctx, s, msgs, allParts, input.OmitToolsFilter); n > 0 {
-			emitRun(input.Observer, RunEvent{SessionID: input.SessionID, ParentSessionID: input.ParentSessionID, Kind: RunKindToolsOmitted, Detail: fmt.Sprintf("历史工具结果剔除 %d 条", n)})
-		}
-	}
-
 	// tooLongRetries counts consecutive EventError→IsContextOverflow fallbacks
 	// where the last tool result was replaced. Resets to 0 on a successful LLM
 	// turn so the counter only tracks consecutive failures. Capped at 3 to
@@ -340,11 +305,6 @@ func runLoopInternal(ctx context.Context, s store.Store, input RunInput, h *RunH
 	// overflow on this iteration means the tail itself is too large and triggers
 	// the deeper fallback (B.3).
 	postCompactRetry := false
-
-	// previousAssistantMsgID tracks the assistant message from the prior loop
-	// iteration. When OmitConsumedTools is true, its completed tool results are
-	// omitted once the current LLM step has successfully consumed them.
-	previousAssistantMsgID := ""
 
 	step := 0
 	for {
@@ -546,16 +506,6 @@ func runLoopInternal(ctx context.Context, s store.Store, input RunInput, h *RunH
 			}
 		}
 
-		// When OmitConsumedTools is enabled, omit the tool results from the
-		// previous step now that the current LLM step has successfully consumed
-		// them. This keeps context lean without losing the tool call record.
-		if input.OmitConsumedTools && previousAssistantMsgID != "" {
-			if n := omitConsumedToolResults(ctx, s, previousAssistantMsgID, allParts, input.OmitToolsFilter); n > 0 {
-				emitRun(input.Observer, RunEvent{SessionID: input.SessionID, ParentSessionID: input.ParentSessionID, Kind: RunKindToolsOmitted, Detail: fmt.Sprintf("已消费工具结果剔除 %d 条", n)})
-			}
-		}
-		previousAssistantMsgID = assistantMsgID
-
 		switch result {
 		case ProcessStop:
 			// Signal store consistency before Prune so that a new turn waiting
@@ -602,10 +552,6 @@ func runLoopInternal(ctx context.Context, s store.Store, input RunInput, h *RunH
 			_ = s.DeleteMessagesByIDs(ctx, input.SessionID, []string{assistantMsgID})
 			msgs = msgs[:len(msgs)-1]
 			delete(allParts, assistantMsgID)
-			// The deleted message is no longer valid as a previous-step reference;
-			// clear it so omitConsumedToolResults is not called with a stale ID.
-			previousAssistantMsgID = ""
-
 			if postCompactRetry {
 				// B.3: post-compact retry also overflowed — tail is too large.
 				postCompactRetry = false
@@ -960,80 +906,4 @@ func markAssistantCancelled(s store.Store, assistantMsgID string) {
 		m.Status = status
 		_ = s.UpdateMessage(ctx, m)
 	}
-}
-
-// omitConsumedToolResults marks completed tool results in msgID as omitted.
-// Called after the following LLM step has successfully consumed the tool results,
-// so they no longer need to occupy context space.
-// Parts that are already omitted or compacted are skipped.
-// filter, when non-nil, restricts omission to tools whose names appear in the map.
-func omitConsumedToolResults(ctx context.Context, s store.Store, msgID string, allParts map[string][]*store.Part, filter map[string]struct{}) int {
-	return omitPartsInMessage(ctx, s, msgID, allParts, time.Now().UnixMilli(), filter)
-}
-
-// omitHistoricalToolResults omits completed tool results from all historical
-// assistant messages except the most recent non-summary one. Called once at the
-// start of a run loop when OmitConsumedTools is enabled, so that tool results
-// carried over from previous sessions do not occupy context space.
-//
-// The most recent assistant message is skipped: its tool results may not yet
-// have been seen by a subsequent LLM step, so they must be preserved.
-// filter, when non-nil, restricts omission to tools whose names appear in the map.
-func omitHistoricalToolResults(ctx context.Context, s store.Store, msgs []*store.Message, allParts map[string][]*store.Part, filter map[string]struct{}) int {
-	// Find the ID of the most recent non-summary assistant message.
-	latestAssistantID := ""
-	for i := len(msgs) - 1; i >= 0; i-- {
-		m := msgs[i]
-		if m.Role == store.RoleAssistant && !m.Summary {
-			latestAssistantID = m.ID
-			break
-		}
-	}
-
-	now := time.Now().UnixMilli()
-	total := 0
-	for _, m := range msgs {
-		if m.Role != store.RoleAssistant || m.Summary {
-			continue
-		}
-		if m.ID == latestAssistantID {
-			continue // preserve the most recent assistant message
-		}
-		total += omitPartsInMessage(ctx, s, m.ID, allParts, now, filter)
-	}
-	return total
-}
-
-// omitPartsInMessage sets Omitted on every eligible completed tool part in msgID.
-// Shared by omitHistoricalToolResults and omitConsumedToolResults. Returns the
-// number of tool results actually omitted (for observability).
-// filter, when non-nil, restricts omission to tools whose names appear in the map;
-// nil means all completed tool results are eligible (original behaviour).
-func omitPartsInMessage(ctx context.Context, s store.Store, msgID string, allParts map[string][]*store.Part, now int64, filter map[string]struct{}) int {
-	n := 0
-	for _, p := range allParts[msgID] {
-		if p.Type != store.PartTypeTool {
-			continue
-		}
-		d, ok := store.DataAs[*store.ToolPartData](p)
-		if !ok || d.Status != store.ToolStatusCompleted {
-			continue
-		}
-		if d.Omitted > 0 || d.Compacted > 0 {
-			continue
-		}
-		if filter != nil {
-			if _, inFilter := filter[d.Tool]; !inFilter {
-				continue // tool not in whitelist — keep result
-			}
-		}
-		d.Omitted = now
-		p.Data = d
-		if err := s.UpdatePart(ctx, p); err != nil {
-			log.Printf("[session] omit tool result %s: %v", p.ID, err)
-			continue
-		}
-		n++
-	}
-	return n
 }

@@ -80,8 +80,6 @@ Rules:
 - As soon as the goal is achieved, stop and return your findings. Do not continue working after the goal is met.
 - If you reach a point where the goal cannot be achieved with the information available, stop and report what you found and what is missing.`
 
-
-//
 //   - parentSessionID: the ID of the parent session (stored in Session.ParentID
 //     of the sub-session for traceability).
 //   - s: the shared store (sub-sessions use a separate SessionID but the same store).
@@ -234,10 +232,6 @@ func (d *DelegateTool) Execute(ctx context.Context, input map[string]any) (tool.
 		DisableProviderPrompt: d.delegateConfig.AgentPrompt != "",
 		Observer:              d.delegateConfig.Observer,
 		ParentSessionID:       d.parentSessionID,
-		// Sub-sessions can run many tool calls. OmitConsumedTools keeps context
-		// lean by replacing already-consumed tool results with a placeholder,
-		// allowing longer task sequences without hitting the context limit.
-		OmitConsumedTools: true,
 	})
 
 	// Wait for the sub-session to complete. We intentionally do NOT use

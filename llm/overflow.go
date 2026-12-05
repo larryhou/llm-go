@@ -10,12 +10,11 @@ import (
 // Overflow constants, aligned with packages/opencode/src/session/overflow.ts
 // and packages/opencode/src/session/compaction.ts.
 const (
-	CompactionBuffer            = config.DefaultCompactionBuffer // 20_000 tokens reserved
-	PruneMinimum                = 20_000
-	PruneProtect                = 40_000
+	CompactionBuffer             = config.DefaultCompactionBuffer // 20_000 tokens reserved
+	PruneMinimum                 = 20_000
+	PruneProtect                 = 40_000
 	ToolOutputMaxCharsCompaction = 2_000
-	MinPreserveRecentTokens     = config.DefaultCompactionMinPreserveTokens // 2_000
-	MaxPreserveRecentTokens     = config.DefaultCompactionMaxPreserveTokens // 15_000
+	MinPreserveRecentTokens      = config.DefaultCompactionMinPreserveTokens // 2_000
 )
 
 // Model describes a provider model's limits and capabilities.
@@ -107,15 +106,18 @@ func IsOverflow(usage TokenUsage, m Model, cfg *config.Info) bool {
 // PreserveRecentBudget returns the token budget for preserving recent turns verbatim.
 // Aligned with packages/opencode/src/session/compaction.ts preserveRecentBudget().
 //
-//	cfg.preserve_recent_tokens ?? min(15000, max(2000, floor(usable * 0.25)))
+//	cfg.preserve_recent_tokens ?? max(2000, floor(usable * 0.5))
+//
+// The default keeps half the usable context verbatim so recent task details
+// survive compaction. An explicit preserve_recent_tokens value can still set a
+// smaller or larger fixed budget.
 func PreserveRecentBudget(m Model, cfg *config.Info) int {
 	if cfg != nil && cfg.Compaction != nil && cfg.Compaction.PreserveRecentTokens != nil {
 		return *cfg.Compaction.PreserveRecentTokens
 	}
 	usable := Usable(m, cfg)
-	budget := int(math.Floor(float64(usable) * 0.25))
+	budget := int(math.Floor(float64(usable) * 0.5))
 	budget = max(budget, MinPreserveRecentTokens)
-	budget = min(budget, MaxPreserveRecentTokens)
 	return budget
 }
 
@@ -167,5 +169,3 @@ func IsRequestOverflow(system []string, messages []Message, tools any, m Model, 
 	estimated := EstimateRequestTokens(system, messages, tools)
 	return estimated >= Usable(m, cfg)
 }
-
-

@@ -21,7 +21,7 @@ func TestMaxOutputTokens(t *testing.T) {
 		{32000, 32000},
 		{32001, 32000}, // capped at 32 000
 		{65536, 32000},
-		{0, 4096},  // unset → fallback to 4096 (avoids sending max_tokens=0 to provider)
+		{0, 4096}, // unset → fallback to 4096 (avoids sending max_tokens=0 to provider)
 	}
 	for _, c := range cases {
 		m := llm.Model{Limit: llm.ModelLimit{Output: c.output}}
@@ -217,9 +217,9 @@ func TestClassifyHTTPError_htmlBody(t *testing.T) {
 
 func TestClassifyStreamError(t *testing.T) {
 	cases := []struct {
-		errType string
-		errCode string
-		wantKind llm.ErrorKind
+		errType   string
+		errCode   string
+		wantKind  llm.ErrorKind
 		wantRetry bool
 	}{
 		{"", "context_length_exceeded", llm.ErrContextOverflow, false},
@@ -342,7 +342,45 @@ func TestTokenUsage_Add(t *testing.T) {
 func init() {
 	_ = llm.CompactionBuffer        // 20_000
 	_ = llm.MinPreserveRecentTokens // 2_000
-	_ = llm.MaxPreserveRecentTokens // 15_000
+}
+
+func TestPreserveRecentBudget_DefaultKeepsHalfUsableContext(t *testing.T) {
+	tests := []struct {
+		name  string
+		model llm.Model
+		want  int
+	}{
+		{
+			name:  "minimum budget",
+			model: llm.Model{Limit: llm.ModelLimit{Context: 3_000, Output: 1_000}},
+			want:  2_000,
+		},
+		{
+			name:  "half usable context",
+			model: llm.Model{Limit: llm.ModelLimit{Context: 128_000, Output: 8_192}},
+			want:  59_904,
+		},
+		{
+			name:  "no default maximum cap",
+			model: llm.Model{Limit: llm.ModelLimit{Context: 1_000_000, Output: 32_000}},
+			want:  484_000,
+		},
+	}
+
+	for _, tt := range tests {
+		if got := llm.PreserveRecentBudget(tt.model, nil); got != tt.want {
+			t.Errorf("%s: PreserveRecentBudget() = %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestPreserveRecentBudget_ExplicitOverride(t *testing.T) {
+	budget := 6_000
+	cfg := &config.Info{Compaction: &config.CompactionConfig{PreserveRecentTokens: &budget}}
+	m := llm.Model{Limit: llm.ModelLimit{Context: 128_000, Output: 8_192}}
+	if got := llm.PreserveRecentBudget(m, cfg); got != budget {
+		t.Errorf("PreserveRecentBudget() = %d, want configured %d", got, budget)
+	}
 }
 
 // --- EstimateRequestTokens / IsRequestOverflow ---

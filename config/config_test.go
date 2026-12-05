@@ -14,10 +14,6 @@ func TestDefaultValues(t *testing.T) {
 	if cfg.GetCompactionAuto() != true {
 		t.Error("GetCompactionAuto default should be true")
 	}
-	if cfg.GetCompactionTailTurns() != config.DefaultCompactionTailTurns {
-		t.Errorf("GetCompactionTailTurns default = %d, want %d",
-			cfg.GetCompactionTailTurns(), config.DefaultCompactionTailTurns)
-	}
 	if cfg.GetToolOutputMaxLines() != config.DefaultToolOutputMaxLines {
 		t.Errorf("GetToolOutputMaxLines default = %d, want %d",
 			cfg.GetToolOutputMaxLines(), config.DefaultToolOutputMaxLines)
@@ -43,44 +39,6 @@ func TestCompactionOverrides(t *testing.T) {
 	}
 	if cfg.GetCompactionAuto() != false {
 		t.Error("GetCompactionAuto should respect override false")
-	}
-	if cfg.GetCompactionTailTurns() != 5 {
-		t.Errorf("GetCompactionTailTurns = %d, want 5", cfg.GetCompactionTailTurns())
-	}
-}
-
-func TestCompactionOmitConsumedTools(t *testing.T) {
-	// nil (unset) — caller decides
-	cfg := &config.Info{Compaction: &config.CompactionConfig{}}
-	if cfg.Compaction.OmitConsumedTools != nil {
-		t.Error("OmitConsumedTools default should be nil")
-	}
-
-	// explicitly true
-	trueVal := true
-	cfg.Compaction.OmitConsumedTools = &trueVal
-	if !*cfg.Compaction.OmitConsumedTools {
-		t.Error("OmitConsumedTools should be true")
-	}
-
-	// explicitly false
-	falseVal := false
-	cfg.Compaction.OmitConsumedTools = &falseVal
-	if *cfg.Compaction.OmitConsumedTools {
-		t.Error("OmitConsumedTools should be false")
-	}
-
-	// round-trip through JSON
-	data, err := json.Marshal(cfg.Compaction)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	var out config.CompactionConfig
-	if err := json.Unmarshal(data, &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out.OmitConsumedTools == nil || *out.OmitConsumedTools != false {
-		t.Error("OmitConsumedTools JSON round-trip failed")
 	}
 }
 
@@ -222,8 +180,11 @@ func TestLoad_parsesFile(t *testing.T) {
 	if cfg.GetCompactionAuto() != false {
 		t.Error("compaction.auto should be false")
 	}
-	if cfg.GetCompactionTailTurns() != 3 {
-		t.Errorf("tail_turns = %d, want 3", cfg.GetCompactionTailTurns())
+	if cfg.Compaction == nil || cfg.Compaction.TailTurns == nil {
+		t.Fatal("tail_turns was not parsed")
+	}
+	if got := *cfg.Compaction.TailTurns; got != 3 {
+		t.Errorf("tail_turns = %d, want 3", got)
 	}
 }
 
@@ -240,9 +201,6 @@ func TestConfigDir(t *testing.T) {
 func TestDefaultConstants(t *testing.T) {
 	if config.DefaultCompactionBuffer != 20_000 {
 		t.Errorf("DefaultCompactionBuffer = %d, want 20000", config.DefaultCompactionBuffer)
-	}
-	if config.DefaultCompactionTailTurns != 2 {
-		t.Errorf("DefaultCompactionTailTurns = %d, want 2", config.DefaultCompactionTailTurns)
 	}
 	if config.DefaultToolOutputMaxLines != 2000 {
 		t.Errorf("DefaultToolOutputMaxLines = %d, want 2000", config.DefaultToolOutputMaxLines)

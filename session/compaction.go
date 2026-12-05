@@ -62,8 +62,6 @@ When combining:
 // Compaction constants, aligned with packages/opencode/src/session/compaction.ts.
 // PruneMinimum and PruneProtect are defined in llm package; use llm.PruneMinimum / llm.PruneProtect.
 const (
-	DefaultTailTurns = 2
-
 	// CompactionSummaryMaxOutput is the floor for the summary LLM call's max
 	// output tokens. The actual value scales with the main context window,
 	// see summaryMaxTokens.
@@ -119,11 +117,12 @@ const CompactionSystemPrompt = `You are a context summarization agent. You are g
 Always follow the exact output structure requested by the user prompt. Keep every section, preserve exact file paths and identifiers when known, and prefer terse bullets over paragraphs.
 
 Do not continue the conversation. Do not respond to any questions in the conversation. Only output the structured summary in the exact format requested by the user prompt. Respond in the same language as the conversation.`
+
 // aligned with packages/opencode/src/session/compaction.ts buildPrompt().
 //
-// - First round (previousSummary == ""): instructs the LLM to create a new summary.
-// - Update round (previousSummary != ""): injects the prior summary and SummaryUpdateInstructions
-//   so the LLM merges the two rather than re-summarising from scratch.
+//   - First round (previousSummary == ""): instructs the LLM to create a new summary.
+//   - Update round (previousSummary != ""): injects the prior summary and SummaryUpdateInstructions
+//     so the LLM merges the two rather than re-summarising from scratch.
 func buildCompactionPrompt(previousSummary string) string {
 	if previousSummary == "" {
 		return strings.Join([]string{
@@ -186,7 +185,8 @@ func splitTurn(t Turn, msgs []*store.Message, budget int) int {
 //
 // Algorithm:
 //  1. Walk backwards through user turns
-//  2. Keep the most recent tailTurns turns that fit within the preserve budget
+//  2. Keep as many recent turns as fit within the preserve budget, leaving one
+//     turn in the head for the summary. An explicit tail_turns config caps this.
 //  3. If a turn doesn't fully fit, try splitTurn() to retain the tail end of it
 //  4. Everything before the kept turns is the head to summarise
 //
@@ -195,11 +195,10 @@ func splitTurn(t Turn, msgs []*store.Message, budget int) int {
 // FilterCompacted. This replaces the brittle i+1-is-summary positional heuristic.
 func Select(msgs []*store.Message, allParts map[string][]*store.Part, model llm.Model, cfg *config.Info) SelectResult {
 	budget := llm.PreserveRecentBudget(model, cfg)
-	tailTurns := DefaultTailTurns
+	maxTailTurns := len(msgs)
 	if cfg != nil && cfg.Compaction != nil && cfg.Compaction.TailTurns != nil {
-		tailTurns = *cfg.Compaction.TailTurns
+		maxTailTurns = max(1, *cfg.Compaction.TailTurns)
 	}
-
 	// Build list of real user turns, skipping compaction boundary messages.
 	// A boundary is a user message that contains a PartTypeCompaction part —
 	// the same criterion used by FilterCompacted.
@@ -222,13 +221,9 @@ func Select(msgs []*store.Message, allParts map[string][]*store.Part, model llm.
 		}
 	}
 
-	// Aligned with opencode compaction.ts select():
-	// When there are not enough turns to split (≤ tailTurns), or when the budget
-	// calculation places the tail start at index 0, summarise ALL messages as the
-	// head with no tail preserved verbatim (tail_start_id = "").
-	// This avoids "nothing to summarise" errors after repeated compaction rounds
-	// where the visible history has already been trimmed to a small number of turns.
-	if len(turns) <= tailTurns {
+	// A single turn cannot be split into a summary head and verbatim tail. Summarise
+	// it all, then use RecentHead as a verbatim anchor on the checkpoint.
+	if len(turns) <= 1 {
 		// Still compute RecentHead (last ≤2 turns of the full head) so that Step 6
 		// of Compact() can write a PartTypeRecentContext excerpt onto the boundary
 		// message. This gives the LLM a verbatim anchor even when the entire history
@@ -244,18 +239,23 @@ func Select(msgs []*store.Message, allParts map[string][]*store.Part, model llm.
 		return SelectResult{Head: msgs, TailStartID: "", RecentHead: recentHead}
 	}
 
-	// Determine how many of the most recent turns fit in the tail budget.
-	// Walk backwards through the last tailTurns turns.
-	tail := turns[len(turns)-tailTurns:]
+	// Determine how many of the most recent turns fit in the tail budget. Walk
+	// backwards through every turn except the oldest, which must remain in the
+	// head for summary generation. The optional tail_turns setting caps the
+	// number of preserved turns; without it, the half-context budget determines
+	// how much detailed recent context is retained.
 	totalTokens := 0
-	// Start of the tail — will be moved forward if budget is tight.
-	tailStartTurnIdx := len(turns) - tailTurns
+	keptTurns := 0
+	// Start of the tail — moved backward as older turns fit the budget.
+	tailStartTurnIdx := len(turns)
 
-	for i := len(tail) - 1; i >= 0; i-- {
-		t := tail[i]
+	for i := len(turns) - 1; i >= 1 && keptTurns < maxTailTurns; i-- {
+		t := turns[i]
 		size := estimateTurnTokens(msgs[t.StartIdx:t.EndIdx])
 		if totalTokens+size <= budget {
 			totalTokens += size
+			tailStartTurnIdx = i
+			keptTurns++
 		} else {
 			// This turn doesn't fit whole. Try splitting it to retain the tail end.
 			// Aligned with opencode splitTurn(): scan forward within the turn to find
@@ -270,7 +270,7 @@ func Select(msgs []*store.Message, allParts map[string][]*store.Part, model llm.
 				// The turn being split has absolute index splitTurnAbsIdx in turns[].
 				// recentHead covers the last ≤2 turns *before* this one in the head,
 				// consistent with how the non-split path computes recentHead.
-				splitTurnAbsIdx := len(turns) - tailTurns + i
+				splitTurnAbsIdx := i
 				var recentHead []*store.Message
 				if splitTurnAbsIdx >= 1 {
 					recentTurnIdx := splitTurnAbsIdx - 2
@@ -287,7 +287,7 @@ func Select(msgs []*store.Message, allParts map[string][]*store.Part, model llm.
 				}
 			}
 			// Turn doesn't fit and can't be split; tail starts at the next turn.
-			tailStartTurnIdx = len(turns) - tailTurns + i + 1
+			tailStartTurnIdx = i + 1
 			break
 		}
 	}
@@ -306,7 +306,10 @@ func Select(msgs []*store.Message, allParts map[string][]*store.Part, model llm.
 	totalSessionTokens := estimateTurnTokens(msgs)
 	minTailTokens := int(float64(totalSessionTokens) * minTailRatio)
 	maxCandidateTokens := int(float64(totalSessionTokens) * 0.05)
-	for totalTokens < minTailTokens && tailStartTurnIdx > 1 {
+	// An explicit tail_turns cap takes precedence over the minimum-tail guard.
+	// Otherwise the guard could retain more turns than the caller requested.
+	hasTailTurnCap := cfg != nil && cfg.Compaction != nil && cfg.Compaction.TailTurns != nil
+	for !hasTailTurnCap && totalTokens < minTailTokens && tailStartTurnIdx > 1 {
 		candidateIdx := tailStartTurnIdx - 1
 		t := turns[candidateIdx]
 		size := estimateTurnTokens(msgs[t.StartIdx:t.EndIdx])
@@ -445,16 +448,15 @@ func (c *Compactor) Compact(ctx context.Context, sessionID string, input Process
 		return "", fmt.Errorf("compaction: nothing to summarise")
 	}
 
-	// Build model messages for the head (with stripped media + truncated tool output).
+	// Build model messages for the head with stripped media and bounded tool
+	// outputs. Tool results explain later agent decisions and must remain visible
+	// to the summary model.
 	// StripSummaryPair removes the previous boundary+summary pair from the head —
 	// the summary text is extracted into previousSummary and injected inline in the
 	// user prompt via buildCompactionPrompt (aligned with opencode buildPrompt).
-	// StripToolResults replaces tool result content with a placeholder so the
-	// summary LLM focuses on the semantic conversation rather than raw outputs.
 	headMsgs, err := ToModelMessagesWithOptions(sel.Head, allParts, ToModelOptions{
 		StripMedia:         true,
 		ToolOutputMaxChars: llm.ToolOutputMaxCharsCompaction,
-		StripToolResults:   true,
 		StripSummaryPair:   true,
 	})
 	if err != nil {
@@ -680,9 +682,7 @@ func buildRecentContextExcerpt(msgs []*store.Message, allParts map[string][]*sto
 						wroteLabel = true
 					}
 					output := d.Output
-					if d.Omitted > 0 {
-						output = "[已省略]"
-					} else if d.Compacted > 0 {
+					if d.Compacted > 0 {
 						output = "[已清除]"
 					} else {
 						output = truncateRunes(output, maxToolRunes)
@@ -703,7 +703,6 @@ func buildRecentContextExcerpt(msgs []*store.Message, allParts map[string][]*sto
 type ToModelOptions struct {
 	StripMedia         bool
 	ToolOutputMaxChars int
-	StripToolResults   bool // compact path: replace tool result content with a placeholder
 	StripSummaryPair   bool // compact path: skip the previous round's boundary+summary message pair
 }
 
@@ -830,11 +829,7 @@ func buildAssistantPartsWithOpts(m *store.Message, ps []*store.Part, opts ToMode
 			assistantParts = append(assistantParts, llm.NewToolCallPart(d.CallID, d.Tool, inputMap))
 
 			output := d.Output
-			if opts.StripToolResults {
-				output = toolResultStripped
-			} else if d.Omitted > 0 {
-				output = toolResultOmitted
-			} else if d.Compacted > 0 {
+			if d.Compacted > 0 {
 				output = "[Old tool result content cleared]"
 			} else if opts.ToolOutputMaxChars > 0 && len(output) > opts.ToolOutputMaxChars {
 				truncated := output[:opts.ToolOutputMaxChars]

@@ -12,28 +12,28 @@ import (
 // Info is the top-level config structure, matching opencode's Config.Info.
 // Fields align with packages/opencode/src/config/config.ts.
 type Info struct {
-	Schema           string                    `json:"$schema,omitempty"`
-	Shell            string                    `json:"shell,omitempty"`
-	LogLevel         string                    `json:"logLevel,omitempty"` // DEBUG|INFO|WARN|ERROR
-	Model            string                    `json:"model,omitempty"`    // "provider/model"
-	SmallModel       string                    `json:"small_model,omitempty"`
-	DefaultAgent     string                    `json:"default_agent,omitempty"`
-	Username         string                    `json:"username,omitempty"`
-	Snapshot         *bool                     `json:"snapshot,omitempty"`
-	Share            string                    `json:"share,omitempty"` // manual|auto|disabled
-	AutoUpdate       *BoolOrString             `json:"autoupdate,omitempty"`
+	Schema            string                   `json:"$schema,omitempty"`
+	Shell             string                   `json:"shell,omitempty"`
+	LogLevel          string                   `json:"logLevel,omitempty"` // DEBUG|INFO|WARN|ERROR
+	Model             string                   `json:"model,omitempty"`    // "provider/model"
+	SmallModel        string                   `json:"small_model,omitempty"`
+	DefaultAgent      string                   `json:"default_agent,omitempty"`
+	Username          string                   `json:"username,omitempty"`
+	Snapshot          *bool                    `json:"snapshot,omitempty"`
+	Share             string                   `json:"share,omitempty"` // manual|auto|disabled
+	AutoUpdate        *BoolOrString            `json:"autoupdate,omitempty"`
 	DisabledProviders []string                 `json:"disabled_providers,omitempty"`
 	EnabledProviders  []string                 `json:"enabled_providers,omitempty"`
-	Provider         map[string]*ProviderInfo  `json:"provider,omitempty"`
-	Agent            map[string]*AgentInfo     `json:"agent,omitempty"`
-	Instructions     []string                  `json:"instructions,omitempty"`
-	Permission       *PermissionInfo           `json:"permission,omitempty"`
-	Tools            map[string]bool           `json:"tools,omitempty"`
-	ToolOutput       *ToolOutputConfig         `json:"tool_output,omitempty"`
-	Compaction       *CompactionConfig         `json:"compaction,omitempty"`
-	Experimental     *ExperimentalConfig       `json:"experimental,omitempty"`
-	Enterprise       *EnterpriseConfig         `json:"enterprise,omitempty"`
-	Watcher          *WatcherConfig            `json:"watcher,omitempty"`
+	Provider          map[string]*ProviderInfo `json:"provider,omitempty"`
+	Agent             map[string]*AgentInfo    `json:"agent,omitempty"`
+	Instructions      []string                 `json:"instructions,omitempty"`
+	Permission        *PermissionInfo          `json:"permission,omitempty"`
+	Tools             map[string]bool          `json:"tools,omitempty"`
+	ToolOutput        *ToolOutputConfig        `json:"tool_output,omitempty"`
+	Compaction        *CompactionConfig        `json:"compaction,omitempty"`
+	Experimental      *ExperimentalConfig      `json:"experimental,omitempty"`
+	Enterprise        *EnterpriseConfig        `json:"enterprise,omitempty"`
+	Watcher           *WatcherConfig           `json:"watcher,omitempty"`
 }
 
 // ProviderInfo matches opencode's ConfigProvider.Info.
@@ -51,15 +51,15 @@ type ProviderInfo struct {
 
 // ProviderOptions are SDK constructor options passed through to the provider.
 type ProviderOptions struct {
-	APIKey        string         `json:"apiKey,omitempty"`
-	BaseURL       string         `json:"baseURL,omitempty"`
-	EnterpriseURL string         `json:"enterpriseUrl,omitempty"`
-	SetCacheKey   bool           `json:"setCacheKey,omitempty"`
+	APIKey        string `json:"apiKey,omitempty"`
+	BaseURL       string `json:"baseURL,omitempty"`
+	EnterpriseURL string `json:"enterpriseUrl,omitempty"`
+	SetCacheKey   bool   `json:"setCacheKey,omitempty"`
 	// Timeout in ms; nil = default 300000; pointer to -1 = disabled
-	Timeout       *int           `json:"timeout,omitempty"`
+	Timeout *int `json:"timeout,omitempty"`
 	// ChunkTimeout in ms; nil = default 300000; pointer to -1 = disabled
-	ChunkTimeout  *int           `json:"chunkTimeout,omitempty"`
-	Extra         map[string]any `json:"-"` // catch-all provider-specific options
+	ChunkTimeout *int           `json:"chunkTimeout,omitempty"`
+	Extra        map[string]any `json:"-"` // catch-all provider-specific options
 }
 
 func (p *ProviderOptions) UnmarshalJSON(data []byte) error {
@@ -91,21 +91,21 @@ func (p *ProviderOptions) UnmarshalJSON(data []byte) error {
 
 // ModelConfig matches opencode's ConfigProvider.Model — per-model overrides.
 type ModelConfig struct {
-	ID          string          `json:"id,omitempty"`
-	Name        string          `json:"name,omitempty"`
-	Family      string          `json:"family,omitempty"`
-	ReleaseDate string          `json:"release_date,omitempty"`
-	Attachment  *bool           `json:"attachment,omitempty"`
-	Reasoning   *bool           `json:"reasoning,omitempty"`
-	Temperature *bool           `json:"temperature,omitempty"`
-	ToolCall    *bool           `json:"tool_call,omitempty"`
-	Interleaved *Interleaved    `json:"interleaved,omitempty"`
-	Cost        *ModelCostConfig `json:"cost,omitempty"`
-	Limit       *ModelLimitConfig `json:"limit,omitempty"`
-	Modalities  *ModalityConfig `json:"modalities,omitempty"`
-	Status      string          `json:"status,omitempty"`
-	Options     map[string]any  `json:"options,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
+	ID          string                    `json:"id,omitempty"`
+	Name        string                    `json:"name,omitempty"`
+	Family      string                    `json:"family,omitempty"`
+	ReleaseDate string                    `json:"release_date,omitempty"`
+	Attachment  *bool                     `json:"attachment,omitempty"`
+	Reasoning   *bool                     `json:"reasoning,omitempty"`
+	Temperature *bool                     `json:"temperature,omitempty"`
+	ToolCall    *bool                     `json:"tool_call,omitempty"`
+	Interleaved *Interleaved              `json:"interleaved,omitempty"`
+	Cost        *ModelCostConfig          `json:"cost,omitempty"`
+	Limit       *ModelLimitConfig         `json:"limit,omitempty"`
+	Modalities  *ModalityConfig           `json:"modalities,omitempty"`
+	Status      string                    `json:"status,omitempty"`
+	Options     map[string]any            `json:"options,omitempty"`
+	Headers     map[string]string         `json:"headers,omitempty"`
 	Variants    map[string]map[string]any `json:"variants,omitempty"`
 }
 
@@ -141,11 +141,11 @@ func (i Interleaved) MarshalJSON() ([]byte, error) {
 }
 
 type ModelCostConfig struct {
-	Input       float64              `json:"input"`
-	Output      float64              `json:"output"`
-	CacheRead   float64              `json:"cache_read,omitempty"`
-	CacheWrite  float64              `json:"cache_write,omitempty"`
-	Over200K    *ModelCostOver200K   `json:"context_over_200k,omitempty"`
+	Input      float64            `json:"input"`
+	Output     float64            `json:"output"`
+	CacheRead  float64            `json:"cache_read,omitempty"`
+	CacheWrite float64            `json:"cache_write,omitempty"`
+	Over200K   *ModelCostOver200K `json:"context_over_200k,omitempty"`
 }
 
 type ModelCostOver200K struct {
@@ -162,16 +162,16 @@ type ModelLimitConfig struct {
 }
 
 type ModalityConfig struct {
-	Input  []string `json:"input,omitempty"`  // text|audio|image|video|pdf
+	Input  []string `json:"input,omitempty"` // text|audio|image|video|pdf
 	Output []string `json:"output,omitempty"`
 }
 
 // AgentInfo matches opencode's ConfigAgent.Info.
 type AgentInfo struct {
-	Model       string         `json:"model,omitempty"`
-	MaxTokens   int            `json:"maxTokens,omitempty"`
-	Prompt      string         `json:"prompt,omitempty"`
-	Temperature *float64       `json:"temperature,omitempty"`
+	Model       string          `json:"model,omitempty"`
+	MaxTokens   int             `json:"maxTokens,omitempty"`
+	Prompt      string          `json:"prompt,omitempty"`
+	Temperature *float64        `json:"temperature,omitempty"`
 	Tools       map[string]bool `json:"tools,omitempty"`
 }
 
@@ -193,23 +193,22 @@ type ToolOutputConfig struct {
 
 // CompactionConfig matches opencode's compaction config.
 type CompactionConfig struct {
-	Auto                 *bool    `json:"auto,omitempty"`                   // default true
-	Prune                *bool    `json:"prune,omitempty"`                  // default false; set true to enable background tool-output pruning
-	TailTurns            *int     `json:"tail_turns,omitempty"`             // default 2
+	Auto                 *bool    `json:"auto,omitempty"`       // default true
+	Prune                *bool    `json:"prune,omitempty"`      // default false; set true to enable background tool-output pruning
+	TailTurns            *int     `json:"tail_turns,omitempty"` // optional maximum number of recent turns kept verbatim; unset uses the token budget alone
 	PreserveRecentTokens *int     `json:"preserve_recent_tokens,omitempty"`
 	Reserved             *int     `json:"reserved,omitempty"`
-	MinKeepRatio         *float64 `json:"min_keep_ratio,omitempty"`         // default 0.1; minimum verbatim-tail token fraction of total session tokens
-	OmitConsumedTools    *bool    `json:"omit_consumed_tools,omitempty"`    // default nil (caller decides); when set, overrides RunInput.OmitConsumedTools
+	MinKeepRatio         *float64 `json:"min_keep_ratio,omitempty"` // default 0.1; minimum verbatim-tail token fraction of total session tokens
 }
 
 // ExperimentalConfig holds experimental feature flags.
 type ExperimentalConfig struct {
-	DisablePasteSummary  bool     `json:"disable_paste_summary,omitempty"`
-	BatchTool            bool     `json:"batch_tool,omitempty"`
-	OpenTelemetry        bool     `json:"openTelemetry,omitempty"`
-	PrimaryTools         []string `json:"primary_tools,omitempty"`
-	ContinueLoopOnDeny   bool     `json:"continue_loop_on_deny,omitempty"`
-	MCPTimeout           int      `json:"mcp_timeout,omitempty"` // ms
+	DisablePasteSummary bool     `json:"disable_paste_summary,omitempty"`
+	BatchTool           bool     `json:"batch_tool,omitempty"`
+	OpenTelemetry       bool     `json:"openTelemetry,omitempty"`
+	PrimaryTools        []string `json:"primary_tools,omitempty"`
+	ContinueLoopOnDeny  bool     `json:"continue_loop_on_deny,omitempty"`
+	MCPTimeout          int      `json:"mcp_timeout,omitempty"` // ms
 }
 
 // EnterpriseConfig holds enterprise-specific settings.
@@ -247,11 +246,9 @@ const (
 	DefaultToolOutputMaxLines = 2000
 	DefaultToolOutputMaxBytes = 50 * 1024 // 51200
 
-	DefaultCompactionTailTurns         = 2
 	DefaultCompactionMinPreserveTokens = 2_000
-	DefaultCompactionMaxPreserveTokens = 15_000 // raised from 8_000 to match opencode v1 (packages/opencode/src/session/compaction.ts MAX_PRESERVE_RECENT_TOKENS)
 	DefaultCompactionBuffer            = 20_000
-	DefaultCompactionMinKeepRatio      = 0.1 // minimum verbatim-tail token fraction of total session tokens
+	DefaultCompactionMinKeepRatio      = 0.1     // minimum verbatim-tail token fraction of total session tokens
 	DefaultProviderTimeout             = 300_000 // 5 minutes in ms
 )
 
@@ -341,14 +338,6 @@ func (c *Info) GetCompactionAuto() bool {
 		return true
 	}
 	return *c.Compaction.Auto
-}
-
-// GetCompactionTailTurns returns the effective tail turns (default 2).
-func (c *Info) GetCompactionTailTurns() int {
-	if c.Compaction == nil || c.Compaction.TailTurns == nil {
-		return DefaultCompactionTailTurns
-	}
-	return *c.Compaction.TailTurns
 }
 
 // GetToolOutputMaxLines returns the effective max lines for tool output (default 2000).

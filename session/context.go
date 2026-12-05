@@ -9,16 +9,6 @@ import (
 )
 
 const (
-	// toolResultOmitted is the placeholder shown to the LLM when a tool result
-	// has been omitted after the LLM consumed it (OmitConsumedTools path).
-	// The wording reminds the LLM to extract key information from tool results
-	// before they are removed from the context window.
-	toolResultOmitted = "[Tool result omitted after consumed — extract key information before it disappears]"
-
-	// toolResultStripped is the placeholder shown when a tool result was
-	// stripped during compaction (StripToolResults path).
-	toolResultStripped = "[Tool result omitted]"
-
 	// conversationCheckpointFmt is the template for the V2-style compaction
 	// boundary message injected into the LLM context after each compaction.
 	// Aligned with packages/core/src/session/runner/to-llm-message.ts toLLMMessage("compaction").
@@ -451,9 +441,7 @@ func buildToolResult(d *store.ToolPartData) *llm.ToolResult {
 	switch d.Status {
 	case store.ToolStatusCompleted:
 		output := d.Output
-		if d.Omitted > 0 {
-			output = toolResultOmitted
-		} else if d.Compacted > 0 {
+		if d.Compacted > 0 {
 			output = "[Old tool result content cleared]"
 		}
 		// When d.OutputPath != "", d.Output already contains the BuildTruncHint
@@ -549,9 +537,9 @@ func FilterCompacted(msgs []*store.Message, parts map[string][]*store.Part) []*s
 				// Build the visible context: boundary + summary + tail + post-boundary.
 				postBoundary := msgs[i+1:] // messages after the summary
 				out := make([]*store.Message, 0, 1+1+len(tail)+len(postBoundary))
-				out = append(out, msgs[j])      // compaction boundary user msg
-				out = append(out, msgs[i])      // summary assistant msg
-				out = append(out, tail...)       // verbatim tail (may be empty)
+				out = append(out, msgs[j])         // compaction boundary user msg
+				out = append(out, msgs[i])         // summary assistant msg
+				out = append(out, tail...)         // verbatim tail (may be empty)
 				out = append(out, postBoundary...) // new messages after compaction
 				return out
 			}

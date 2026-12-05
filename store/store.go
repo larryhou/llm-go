@@ -45,15 +45,15 @@ type Store interface {
 
 // Session is a top-level conversation container.
 type Session struct {
-	ID            string
-	Title         string
-	Model         string // "provider/model"
-	AgentID       string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	ParentID      string // for sub-sessions
-	Cost          float64
-	Tokens        TokenSummary
+	ID        string
+	Title     string
+	Model     string // "provider/model"
+	AgentID   string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	ParentID  string // for sub-sessions
+	Cost      float64
+	Tokens    TokenSummary
 }
 
 // TokenSummary tracks cumulative token usage for a session.
@@ -85,8 +85,8 @@ const (
 type Message struct {
 	ID        string
 	SessionID string
-	Role      string    // user | assistant
-	Model     string    // model used (for assistant messages)
+	Role      string // user | assistant
+	Model     string // model used (for assistant messages)
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Error     *MessageError // set if assistant turn errored
@@ -101,9 +101,9 @@ type Message struct {
 
 // MessageError represents an error on an assistant message.
 type MessageError struct {
-	Name        string
-	Message     string
-	Data        map[string]any
+	Name    string
+	Message string
+	Data    map[string]any
 }
 
 // Part is a typed sub-element of a Message.
@@ -121,11 +121,11 @@ type Part struct {
 
 // PartType discriminators, aligned with message-v2.ts part types.
 const (
-	PartTypeText       = "text"
-	PartTypeReasoning  = "reasoning"
-	PartTypeTool       = "tool"
-	PartTypeStepStart  = "step-start"
-	PartTypeStepFinish = "step-finish"
+	PartTypeText          = "text"
+	PartTypeReasoning     = "reasoning"
+	PartTypeTool          = "tool"
+	PartTypeStepStart     = "step-start"
+	PartTypeStepFinish    = "step-finish"
 	PartTypeCompaction    = "compaction"
 	PartTypeRecentContext = "recent-context"
 	// The following part types are declared for schema alignment with message-v2.ts
@@ -140,8 +140,8 @@ const (
 // TextPartData holds data for a text part.
 type TextPartData struct {
 	Text      string
-	TimeStart int64  // unix ms
-	TimeEnd   int64  // unix ms; 0 = still streaming
+	TimeStart int64 // unix ms
+	TimeEnd   int64 // unix ms; 0 = still streaming
 }
 
 // ReasoningPartData holds data for a reasoning/thinking part.
@@ -169,7 +169,7 @@ type ToolPartData struct {
 	Input     map[string]any // decoded input arguments
 	Output    string         // tool result text (when completed)
 	Title     string
-	Error     string         // error message (when status=error)
+	Error     string // error message (when status=error)
 	Metadata  map[string]any
 	TimeStart int64
 	TimeEnd   int64
@@ -179,7 +179,6 @@ type ToolPartData struct {
 	// via the read/grep tools rather than working with a silent truncation.
 	OutputPath  string
 	Compacted   int64 // unix ms when output was pruned; 0 = not pruned
-	Omitted     int64 // unix ms when output was omitted after LLM consumed it; 0 = keep
 	Interrupted bool  // true if tool was running when session aborted
 }
 

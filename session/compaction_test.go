@@ -42,13 +42,13 @@ func noParts(msgs []*store.Message) map[string][]*store.Part {
 // modelWithContext returns a model with a context window just large enough
 // to make budgets predictable in tests.
 func modelWithBudget(budget int) llm.Model {
-	// PreserveRecentBudget = clamp(usable*0.25, 2000, 15000)
-	// We want the budget to equal exactly `budget`, so set usable*0.25 = budget,
-	// i.e. usable = budget*4, context = usable + maxOutput.
+	// PreserveRecentBudget = max(2000, floor(usable*0.5)).
+	// We want the budget to equal exactly `budget`, so set usable*0.5 = budget,
+	// i.e. usable = budget*2, context = usable + maxOutput.
 	// Keep output=1000 so reserved=min(20000,1000)=1000.
-	// usable = context - 1000 = budget*4 → context = budget*4 + 1000.
+	// usable = context - 1000 = budget*2 → context = budget*2 + 1000.
 	// BUT clamp kicks in at 2000 min. For budget<2000 we use cfg override instead.
-	return llm.Model{Limit: llm.ModelLimit{Context: budget*4 + 1000, Output: 1000}}
+	return llm.Model{Limit: llm.ModelLimit{Context: budget*2 + 1000, Output: 1000}}
 }
 
 func cfgWithBudget(budget int) *config.Info {
@@ -86,7 +86,7 @@ func TestSplitTurn_singleMessageTurn(t *testing.T) {
 func TestSplitTurn_nothingFits(t *testing.T) {
 	// Budget too small for even the last message of the turn.
 	msgs := []*store.Message{
-		makeUserMsg("u1", 0),    // fallback 500
+		makeUserMsg("u1", 0),      // fallback 500
 		makeAssistantMsg("a1", 0), // fallback 300
 		makeAssistantMsg("a2", 0), // fallback 300
 	}
@@ -147,7 +147,7 @@ func TestSplitTurn_allFit(t *testing.T) {
 // ---- Select: splitTurn path -----------------------------------------------
 
 func TestSelect_splitTurnActivated(t *testing.T) {
-	// Session: 4 turns, tailTurns=2, budget set so that the last full turn
+	// Session: 4 turns, budget set so that the last full turn
 	// doesn't fit but part of it does.
 	//
 	//   turn0: u0(500) + a0(300) = 800 tokens
@@ -155,7 +155,7 @@ func TestSelect_splitTurnActivated(t *testing.T) {
 	//   turn2: u2(500) + a2(300) = 800 tokens   ← would be in tail
 	//   turn3: u3(500) + a3(300) = 800 tokens   ← would be in tail
 	//
-	// tailTurns=2 → tail candidates = turn2, turn3
+	// The selection walks backward from the newest turn.
 	// budget=900: turn3(800) fits, turn2(800) doesn't (total would be 1600>900).
 	// remaining after turn3 = 900-800 = 100.
 	// splitTurn(turn2, msgs, 100):
@@ -165,13 +165,13 @@ func TestSelect_splitTurnActivated(t *testing.T) {
 
 	// Layout: u0,a0, u1,a1, u2,a2, u3,a3  (indices 0..7)
 	msgs := []*store.Message{
-		makeUserMsg("u0", 500),    // 0
+		makeUserMsg("u0", 500),      // 0
 		makeAssistantMsg("a0", 300), // 1
-		makeUserMsg("u1", 500),    // 2
+		makeUserMsg("u1", 500),      // 2
 		makeAssistantMsg("a1", 300), // 3
-		makeUserMsg("u2", 500),    // 4  ← turn2 start
+		makeUserMsg("u2", 500),      // 4  ← turn2 start
 		makeAssistantMsg("a2", 300), // 5  ← turn2 end = 6 (exclusive, before u3)
-		makeUserMsg("u3", 500),    // 6  ← turn3 start
+		makeUserMsg("u3", 500),      // 6  ← turn3 start
 		makeAssistantMsg("a3", 300), // 7
 	}
 	allParts := noParts(msgs)
@@ -185,9 +185,6 @@ func TestSelect_splitTurnActivated(t *testing.T) {
 	// Let's use budget=1100: turn3(800) fits. remaining=300. msgs[5:6]=300 ≤ 300 → split at 5.
 
 	cfg := cfgWithBudget(1100)
-	// Set tailTurns=2 via cfg so that only last 2 turns are candidates.
-	two := 2
-	cfg.Compaction.TailTurns = &two
 	model := llm.Model{Limit: llm.ModelLimit{Context: 1, Output: 0}} // won't use model budget (cfg overrides)
 
 	sel := Select(msgs, allParts, model, cfg)
@@ -211,17 +208,15 @@ func TestSelect_splitTurnFails_fallsBackToNextTurn(t *testing.T) {
 		makeAssistantMsg("a0", 300),
 		makeUserMsg("u1", 500),
 		makeAssistantMsg("a1", 300),
-		makeUserMsg("u2", 500),    // turn2 start=4, end=6
+		makeUserMsg("u2", 500), // turn2 start=4, end=6
 		makeAssistantMsg("a2", 300),
-		makeUserMsg("u3", 500),    // turn3 start=6, end=8
+		makeUserMsg("u3", 500), // turn3 start=6, end=8
 		makeAssistantMsg("a3", 300),
 	}
 	allParts := noParts(msgs)
 	// budget=900: turn3(800) fits. remaining=100. splitTurn(turn2, budget=100):
 	//   msgs[5:6]=300 > 100 → -1. Fall back: tailStartTurnIdx = turn3 (idx=2 in turns[]).
 	cfg := cfgWithBudget(900)
-	two := 2
-	cfg.Compaction.TailTurns = &two
 	model := llm.Model{}
 
 	sel := Select(msgs, allParts, model, cfg)
@@ -236,7 +231,7 @@ func TestSelect_splitTurnRecentHead_correctTurns(t *testing.T) {
 	// Verify that recentHead is computed relative to the split turn index,
 	// not the stale tailStartTurnIdx (regression for the bug fixed in review).
 	//
-	// 5 turns, tailTurns=2, splitTurn activates on turn3 (the older of the 2 tail candidates).
+	// 5 turns; splitTurn activates on turn3 after turn4 fits whole.
 	// turns: t0[0,2), t1[2,4), t2[4,6), t3[6,8), t4[8,10)
 	msgs := []*store.Message{
 		makeUserMsg("u0", 500), makeAssistantMsg("a0", 300), // turn0
@@ -252,8 +247,6 @@ func TestSelect_splitTurnRecentHead_correctTurns(t *testing.T) {
 	// recentHead: recentTurnIdx = 3-2 = 1 → turns[1].StartIdx = 2.
 	// recentHead = msgs[2:7] = [u1,a1, u2,a2, u3]
 	cfg := cfgWithBudget(1100)
-	two := 2
-	cfg.Compaction.TailTurns = &two
 	model := llm.Model{}
 
 	sel := Select(msgs, allParts, model, cfg)
@@ -270,6 +263,45 @@ func TestSelect_splitTurnRecentHead_correctTurns(t *testing.T) {
 	}
 	if sel.RecentHead[len(sel.RecentHead)-1].ID != "u3" {
 		t.Errorf("RecentHead last ID = %q, want %q", sel.RecentHead[len(sel.RecentHead)-1].ID, "u3")
+	}
+}
+
+func TestSelect_DefaultBudgetKeepsHalfContextAcrossManyTurns(t *testing.T) {
+	// Six equal 1,000-token turns. The default model budget is 3,000 tokens,
+	// half of its 6,000-token usable context, so three recent turns are kept.
+	msgs := []*store.Message{
+		makeUserMsg("u0", 500), makeAssistantMsg("a0", 500),
+		makeUserMsg("u1", 500), makeAssistantMsg("a1", 500),
+		makeUserMsg("u2", 500), makeAssistantMsg("a2", 500),
+		makeUserMsg("u3", 500), makeAssistantMsg("a3", 500),
+		makeUserMsg("u4", 500), makeAssistantMsg("a4", 500),
+		makeUserMsg("u5", 500), makeAssistantMsg("a5", 500),
+	}
+
+	sel := Select(msgs, noParts(msgs), modelWithBudget(3_000), nil)
+	if sel.TailStartID != "u3" {
+		t.Errorf("TailStartID = %q, want u3", sel.TailStartID)
+	}
+	if len(sel.Head) != 6 {
+		t.Errorf("Head len = %d, want 6", len(sel.Head))
+	}
+}
+
+func TestSelect_ConfiguredTailTurnsCapsPreservedContext(t *testing.T) {
+	msgs := []*store.Message{
+		makeUserMsg("u0", 500), makeAssistantMsg("a0", 500),
+		makeUserMsg("u1", 500), makeAssistantMsg("a1", 500),
+		makeUserMsg("u2", 500), makeAssistantMsg("a2", 500),
+		makeUserMsg("u3", 500), makeAssistantMsg("a3", 500),
+		makeUserMsg("u4", 500), makeAssistantMsg("a4", 500),
+		makeUserMsg("u5", 500), makeAssistantMsg("a5", 500),
+	}
+	tailTurns := 1
+	cfg := &config.Info{Compaction: &config.CompactionConfig{TailTurns: &tailTurns}}
+
+	sel := Select(msgs, noParts(msgs), modelWithBudget(3_000), cfg)
+	if sel.TailStartID != "u5" {
+		t.Errorf("TailStartID = %q, want u5", sel.TailStartID)
 	}
 }
 

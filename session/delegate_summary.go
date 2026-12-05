@@ -1,8 +1,8 @@
 package session
 
 import (
-	_ "embed"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -225,7 +225,7 @@ func renderExecutionLog(msgs []*store.Message, allParts map[string][]*store.Part
 					switch d.Status {
 					case store.ToolStatusCompleted:
 						output := d.Output
-						if d.Omitted > 0 || d.Compacted > 0 {
+						if d.Compacted > 0 {
 							output = "[output cleared]"
 						} else if len(output) > maxToolOutputLogChars {
 							output = output[:maxToolOutputLogChars] + fmt.Sprintf(" ... [truncated, full output at: %s]", d.OutputPath)
